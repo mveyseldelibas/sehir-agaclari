@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Şehir Ağaçları</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+<style>
+:root { --zemin:#fbfaf7; --metin:#1f2a24; --soluk:#5d6b63; --cizgi:#dfe3dc; --vurgu:#2f7d4a; --uyari:#fff4d6; --uyari-k:#c9a43a; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--metin); background:var(--zemin); }
+#harita { position:absolute; inset:0; }
+#panel { position:absolute; top:12px; left:12px; width:330px; max-height:calc(100% - 24px); overflow:auto; background:rgba(251,250,247,.96);
+  border:1px solid var(--cizgi); border-radius:10px; padding:14px 16px; box-shadow:0 2px 12px rgba(0,0,0,.08); z-index:2; }
+h1 { font-size:19px; margin:0 0 2px; letter-spacing:.2px; }
+.alt { color:var(--soluk); margin:0 0 10px; font-size:13px; }
+.uyari { background:var(--uyari); border-left:3px solid var(--uyari-k); padding:7px 9px; border-radius:4px; font-size:12.5px; margin:0 0 12px; }
+label.s { display:block; font-size:12px; color:var(--soluk); margin:8px 0 3px; }
+select { width:100%; padding:6px 8px; border:1px solid var(--cizgi); border-radius:6px; background:#fff; font:inherit; }
+.say { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:10px 0; }
+.say div { background:#fff; border:1px solid var(--cizgi); border-radius:6px; padding:6px 8px; }
+.say b { display:block; font-size:17px; font-variant-numeric:tabular-nums; }
+.say span { font-size:11.5px; color:var(--soluk); }
+.lejant { display:flex; gap:0; margin:6px 0 2px; }
+.lejant i { flex:1; height:10px; }
+.lejant-y { display:flex; justify-content:space-between; font-size:11px; color:var(--soluk); }
+.kutu { display:flex; align-items:center; gap:6px; margin:8px 0 0; font-size:13px; }
+.sinama { font-size:12.5px; margin:10px 0 0; padding-top:8px; border-top:1px solid var(--cizgi); }
+.sinama table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.sinama td { padding:2px 0; } .sinama td:last-child { text-align:right; }
+.dip { font-size:11px; color:var(--soluk); margin-top:10px; }
+.dip a { color:var(--vurgu); }
+#durum { font-size:12px; color:var(--soluk); min-height:16px; margin-top:4px; }
+.maplibregl-popup-content { font:13px/1.4 system-ui, sans-serif; padding:8px 10px; }
+@media (max-width:640px) { #panel { width:auto; right:12px; max-height:46%; padding:10px 12px; } h1 { font-size:17px; } }
+</style>
+</head>
+<body>
+<div id="harita"></div>
+<div id="panel">
+  <h1>Şehir Ağaçları</h1>
+  <p class="alt">Türkiye kentlerinde ağaç tepeleri: konum, tahmini boy ve kaba taç çapı.</p>
+  <p class="uyari"><b>Kanopi yüksekliği haritasından çıkarım, tek tek ağaç ölçümü değil.</b> Küçük ve genç sokak ağaçlarının çoğu görünmez; bitişik taçlar tek ağaç ya da birkaç ağaç sayılabilir.</p>
+  <label class="s" for="il">İl</label>
+  <select id="il"></select>
+  <div id="durum"></div>
+  <div class="say">
+    <div><b id="sN">–</b><span>ağaç noktası</span></div>
+    <div><b id="sB">–</b><span>ortanca boy (m)</span></div>
+  </div>
+  <div>Boy (m)</div>
+  <div class="lejant" id="lejant"></div>
+  <div class="lejant-y"><span>3</span><span>5</span><span>8</span><span>12</span><span>20+</span></div>
+  <label class="kutu"><input type="checkbox" id="olcek" checked> Taç çapını harita ölçeğinde çiz</label>
+  <div class="sinama" id="sinama"></div>
+  <div class="dip">
+    Kaynak: Meta ve WRI, High Resolution Canopy Height Maps (CC BY 4.0; kaynak görüntü © 2016 Maxar) · kentsel alan: ESA WorldCover 2021 (CC BY 4.0) ·
+    bina tabanları: Microsoft Global ML Building Footprints ve © OpenStreetMap katkıcıları (ODbL) · altlık: OpenFreeMap, © OpenStreetMap katkıcıları.
+    <br><a href="https://github.com/mveyseldelibas/sehir-agaclari">Kod ve yöntem</a> · <a href="https://huggingface.co/datasets/mvdelibas/tr-sehir-agaclari">Veri seti</a>
+  </div>
+</div>
+<script>
+const RENK = [[199,233,192],[116,196,118],[49,163,84],[0,109,44],[0,68,27]];
+const ESIK = [5, 8, 12, 20];
+const renk = h => RENK[ESIK.findIndex(e => h < e) < 0 ? 4 : ESIK.findIndex(e => h < e)];
+document.getElementById("lejant").innerHTML = RENK.map(c => `<i style="background:rgb(${c})"></i>`).join("");
+const fmt = n => n.toLocaleString("tr-TR");
+
+const harita = new maplibregl.Map({ container: "harita", style: "https://tiles.openfreemap.org/styles/positron",
+  center: [30.70, 36.89], zoom: 12.5, attributionControl: { compact: true } });
+harita.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+const katman = new deck.MapboxOverlay({ interleaved: true, layers: [] });
+harita.addControl(katman);
+
+let ILLER = [], VERI = {}, secili = null;
+const pop = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "240px" });
+
+function oku(buf) {
+  const n = buf.byteLength / 10;
+  return { n, lon: new Float32Array(buf, 0, n), lat: new Float32Array(buf, 4 * n, n),
+           boy: new Uint8Array(buf, 8 * n, n), tac: new Uint8Array(buf, 9 * n, n) };
+}
+
+async function ilYukle(kod) {
+  if (VERI[kod]) return VERI[kod];
+  const r = await fetch(`veri/il/${kod}.bin`); if (!r.ok) throw new Error("yok");
+  const d = oku(await r.arrayBuffer());
+  const pos = new Float32Array(d.n * 2), col = new Uint8Array(d.n * 3);
+  for (let i = 0; i < d.n; i++) { pos[2*i] = d.lon[i]; pos[2*i+1] = d.lat[i]; const c = renk(d.boy[i]); col.set(c, 3*i); }
+  d.pos = pos; d.col = col; VERI[kod] = d; ciz(); return d;
+}
+
+function ciz() {
+  const olcek = document.getElementById("olcek").checked;
+  katman.setProps({ layers: Object.entries(VERI).map(([kod, d]) => new deck.ScatterplotLayer({
+    id: "a" + kod, data: { length: d.n, attributes: {
+      getPosition: { value: d.pos, size: 2 }, getFillColor: { value: d.col, size: 3, normalized: true } } },
+    getRadius: (_, { index }) => olcek ? Math.max(d.tac[index] / 20, 1) : 2,
+    radiusUnits: olcek ? "meters" : "pixels", radiusMinPixels: 1.2, radiusMaxPixels: 40, opacity: 0.85, stroked: false,
+    pickable: true, updateTriggers: { getRadius: olcek },
+    onClick: ({ index, coordinate }) => {
+      if (index < 0) return;
+      pop.setLngLat(coordinate).setHTML(`<b>Ağaç tepesi</b><br>Boy: ~${d.boy[index]} m<br>Taç çapı: ~${(d.tac[index]/10).toFixed(1)} m (kaba)<br>`
+        + `<span style="color:#5d6b63">${d.lat[index].toFixed(5)}, ${d.lon[index].toFixed(5)} · kanopi haritasından çıkarım</span>`).addTo(harita);
+    } })) });
+}
+document.getElementById("olcek").onchange = ciz;
+
+function panel(il) {
+  secili = il;
+  document.getElementById("sN").textContent = il.n ? fmt(il.n) : "–";
+  document.getElementById("sB").textContent = il.n ? il.boy_ortanca : "–";
+  const s = il.sinama || {};
+  document.getElementById("sinama").innerHTML = il.n ? `<b>OSM ağaçlarıyla sınama</b> (${il.ad}, ${fmt(s.osm_agac || 0)} OSM ağacı)
+    <table><tr><td>5 m içinde nokta var</td><td>%${Math.round((s.eslesme_5m||0)*100)} <span style="color:#5d6b63">(şans %${Math.round((s.sans_5m||0)*100)})</span></td></tr>
+    <tr><td>10 m içinde nokta var</td><td>%${Math.round((s.eslesme_10m||0)*100)} <span style="color:#5d6b63">(şans %${Math.round((s.sans_10m||0)*100)})</span></td></tr></table>
+    <div style="color:#5d6b63;margin-top:4px">OSM'deki ağaçların çoğu genç sokak ağacı; kanopi haritası daha çok büyük taçları yakalıyor. Kapsam: ${il.kapsam === "merkez" ? "il merkezi kenti" : "ildeki bütün kentsel alanlar"}.</div>`
+    : `Bu il için veri henüz hazır değil.`;
+}
+
+async function sec(kod, uc = true) {
+  const il = ILLER.find(x => x.kod === kod); if (!il) return;
+  panel(il); document.getElementById("il").value = kod;
+  if (!il.n) { document.getElementById("durum").textContent = ""; return; }
+  document.getElementById("durum").textContent = "Yükleniyor…";
+  await ilYukle(kod);
+  document.getElementById("durum").textContent = "";
+  if (uc) harita.jumpTo({ center: il.merkez, zoom: 13 });
+}
+
+// kaydirinca gorunen iller yuklenir
+harita.on("moveend", () => {
+  if (harita.getZoom() < 9.5) return;
+  const b = harita.getBounds();
+  ILLER.filter(il => il.n && !VERI[il.kod] && il.bbox[0] < b.getEast() && il.bbox[2] > b.getWest() && il.bbox[1] < b.getNorth() && il.bbox[3] > b.getSouth())
+    .slice(0, 3).forEach(il => ilYukle(il.kod));
+});
+
+(async () => {
+  ILLER = await (await fetch("veri/iller.json")).json();
+  const hepsi = await (await fetch("veri/il_adlari.json")).json();
+  ILLER = hepsi.map(([kod, ad]) => ILLER.find(x => x.kod === kod) || { kod, ad, n: 0 });
+  document.getElementById("il").innerHTML = ILLER.map(il => `<option value="${il.kod}"${il.n ? "" : " disabled"}>${il.kod} ${il.ad}${il.n ? "" : " (hazırlanıyor)"}</option>`).join("");
+  document.getElementById("il").onchange = e => sec(e.target.value);
+  const p = new URLSearchParams(location.search);
+  const ilk = p.get("il") || "07";
+  await new Promise(r => harita.loaded() ? r() : harita.once("load", r));
+  await sec(ilk, !p.get("c"));
+  if (p.get("c")) { const [lon, lat, z] = p.get("c").split(",").map(Number); harita.jumpTo({ center: [lon, lat], zoom: z }); }
+  window.hazir = true;
+})();
+</script>
+</body>
+</html>

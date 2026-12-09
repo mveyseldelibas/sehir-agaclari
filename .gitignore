@@ -1,0 +1,7 @@
+/veri/
+web/veri/il/
+web/*.mp4
+web/*.gif
+hf/
+__pycache__/
+*.log
