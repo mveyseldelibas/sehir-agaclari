@@ -74,6 +74,16 @@ async def ana():
                         return d.boy[b]})()""" % il))
                     await kare(1.0, 18)
                     await ev("pop.remove()")
+                # 3B ağaçlar: yakın noktada eğik bakış, kamera yavaşça döner, rüzgâr kareye bağlı (RZ_SABIT)
+                if os.environ.get("SA_3B", "1") == "1":
+                    b0 = -30 + 25 * j
+                    await ev(f"gorunum(true, false).then(()=>harita.jumpTo({{center:{json.dumps(yakin)},zoom:17.3,pitch:64,bearing:{b0},offset:[170,0]}}))")
+                    await asyncio.sleep(4)
+                    for t in range(int(os.environ.get("SA_3B_KARE", "60"))):
+                        await ev(f"(window.RZ_SABIT={t / 12:.4f}, harita.jumpTo({{center:{json.dumps(yakin)},zoom:{17.3 - t * 0.004:.4f},pitch:64,bearing:{b0 + t * 0.55:.3f},offset:[170,0]}}), harita.triggerRepaint())")
+                        await kare(0.05 if t else 2.0, 1)
+                    await ev("delete window.RZ_SABIT; gorunum(false, false).then(()=>harita.jumpTo({pitch:0,bearing:0}))")
+                    await asyncio.sleep(1.5)
             print("kare", k[0])
 try:
     asyncio.run(ana())

@@ -14,11 +14,13 @@ colorTo: yellow
 sdk: static
 pinned: false
 license: odbl
-short_description: 81 ilde kent ağaçları; kanopi haritasından çıkarım
+short_description: 81 ilde kent ağaçları, 2B ve 3B; kanopi haritasından çıkarım
 ---
 
 Türkiye'nin 81 ilindeki kentsel alanlarda ağaç tepesi noktaları: konum, tahmini boy, kaba taç çapı.
 **Kanopi yüksekliği haritasından çıkarım, tek tek ağaç ölçümü değil.** Küçük ve genç sokak ağaçlarının çoğu görünmez.
+İki görünüm: 2B noktalar (boya göre renk, OSM sınaması) ve 3B ağaçlar (sokak ölçeğinde, 3B binalarla; ağaç biçimi temsilî, tür bilinmiyor).
+3B ağaç modelleri: Quaternius, Stylized Nature MegaKit (CC0).
 OSM ağaçlarıyla sınama, yöntem ve lisanslar: veri seti kartı https://huggingface.co/datasets/mvdelibas/tr-sehir-agaclari ,
 kod https://github.com/mveyseldelibas/sehir-agaclari
 
@@ -36,7 +38,7 @@ def main():
         api.create_repo(DEPO, repo_type="space", space_sdk="static", exist_ok=True,
                         private="--acik" not in sys.argv)
         api.upload_folder(folder_path=str(t), repo_id=DEPO, repo_type="space",
-                          commit_message="Şehir Ağaçları haritası", delete_patterns=["veri/il/*.bin"])
+                          commit_message="Şehir Ağaçları haritası: 3B ağaç görünümü", delete_patterns=["veri/il/*.bin"])
     print("https://huggingface.co/spaces/" + DEPO)
 
 

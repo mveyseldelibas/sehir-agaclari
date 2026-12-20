@@ -58,6 +58,8 @@ configs:
 
 Türkiye kentlerinde ağaç tepeleri: {len(OZ)} il, {t(n_top)} nokta, her ilde bütün kentsel alanlar. Her noktada konum, tahmini boy ve kaba taç çapı var. Dosyalar il başına (`data/07.parquet` Antalya gibi).
 
+Harita (2B noktalar ve 3B ağaçlar): https://huggingface.co/spaces/mvdelibas/sehir-agaclari · kod ve sınama: https://github.com/mveyseldelibas/sehir-agaclari
+
 > **Kanopi yüksekliği haritasından çıkarım, tek tek ağaç ölçümü değil.** Noktalar Meta ve WRI'nin 1 m kanopi yüksekliği haritasındaki
 > (uydu görüntüsünden model tahmini) yerel tepelerdir. Küçük ve genç sokak ağaçlarının çoğu görünmez, bitişik taçlar birleşebilir ya da bölünebilir. Tür bilgisi yok.
 

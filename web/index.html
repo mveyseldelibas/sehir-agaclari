@@ -7,6 +7,10 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
 <style>
 :root { --zemin:#fbfaf7; --metin:#1f2a24; --soluk:#5d6b63; --cizgi:#dfe3dc; --vurgu:#2f7d4a; --uyari:#fff4d6; --uyari-k:#c9a43a; }
 * { box-sizing:border-box; }
@@ -32,6 +36,12 @@ select { width:100%; padding:6px 8px; border:1px solid var(--cizgi); border-radi
 .sinama td { padding:2px 0; } .sinama td:last-child { text-align:right; }
 .dip { font-size:11px; color:var(--soluk); margin-top:10px; }
 .dip a { color:var(--vurgu); }
+.gorunum { display:grid; grid-template-columns:1fr 1fr; gap:0; margin:12px 0 2px; border:1px solid var(--cizgi); border-radius:7px; overflow:hidden; }
+.gorunum button { font:inherit; font-size:13px; padding:7px 4px; border:0; background:#fff; color:var(--metin); cursor:pointer; }
+.gorunum button + button { border-left:1px solid var(--cizgi); }
+.gorunum button.acik { background:var(--vurgu); color:#fff; font-weight:600; }
+#ayar3b { display:none; } body.uc #ayar3b { display:block; }
+.not3b { font-size:11.5px; color:var(--soluk); margin:6px 0 0; }
 #durum { font-size:12px; color:var(--soluk); min-height:16px; margin-top:4px; }
 .maplibregl-popup-content { font:13px/1.4 system-ui, sans-serif; padding:8px 10px; }
 @media (max-width:640px) { #panel { width:auto; right:12px; max-height:46%; padding:10px 12px; } h1 { font-size:17px; } }
@@ -54,6 +64,13 @@ select { width:100%; padding:6px 8px; border:1px solid var(--cizgi); border-radi
   <div class="lejant" id="lejant"></div>
   <div class="lejant-y"><span>3</span><span>5</span><span>8</span><span>12</span><span>20+</span></div>
   <label class="kutu"><input type="checkbox" id="olcek" checked> Taç çapını harita ölçeğinde çiz</label>
+  <div class="gorunum"><button id="g2" class="acik">2B noktalar</button><button id="g3">3B ağaçlar</button></div>
+  <div id="ayar3b">
+    <label class="kutu"><input type="checkbox" id="ruzgar" checked> Rüzgâr</label>
+    <label class="kutu"><input type="checkbox" id="bina" checked> 3B binalar</label>
+    <p class="not3b">3B ağaçlar sokak ölçeğinde (yakınlaştırınca) görünür. Konum, boy ve taç çapı veriden gelir; <b>ağaç biçimi temsilîdir</b>, tür bilinmiyor.
+      Yakın ağaç modelleri: Quaternius (CC0).</p>
+  </div>
   <div class="sinama" id="sinama"></div>
   <div class="dip">
     Kaynak: Meta ve WRI, High Resolution Canopy Height Maps (CC BY 4.0; kaynak görüntü © 2016 Maxar) · kentsel alan: ESA WorldCover 2021 (CC BY 4.0) ·
@@ -69,12 +86,12 @@ document.getElementById("lejant").innerHTML = RENK.map(c => `<i style="backgroun
 const fmt = n => n.toLocaleString("tr-TR");
 
 const harita = new maplibregl.Map({ container: "harita", style: "https://tiles.openfreemap.org/styles/positron",
-  center: [30.70, 36.89], zoom: 12.5, attributionControl: { compact: true } });
+  center: [30.70, 36.89], zoom: 12.5, maxPitch: 75, attributionControl: { compact: true } });
 harita.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 const katman = new deck.MapboxOverlay({ interleaved: true, layers: [] });
 harita.addControl(katman);
 
-let ILLER = [], VERI = {}, secili = null;
+let ILLER = [], VERI = {}, secili = null, UC = false, K3 = null, A3 = null;
 const pop = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "240px" });
 
 function oku(buf) {
@@ -89,17 +106,18 @@ async function ilYukle(kod) {
   const d = oku(await r.arrayBuffer());
   const pos = new Float32Array(d.n * 2), col = new Uint8Array(d.n * 3);
   for (let i = 0; i < d.n; i++) { pos[2*i] = d.lon[i]; pos[2*i+1] = d.lat[i]; const c = renk(d.boy[i]); col.set(c, 3*i); }
-  d.pos = pos; d.col = col; VERI[kod] = d; ciz(); return d;
+  d.pos = pos; d.col = col; VERI[kod] = d; ciz(); K3?.yenile(); return d;
 }
 
+function noktaGorunur() { return !(UC && A3 && harita.getZoom() >= A3.enAzZoom); }
 function ciz() {
-  const olcek = document.getElementById("olcek").checked;
+  const olcek = document.getElementById("olcek").checked, gor = noktaGorunur();
   katman.setProps({ layers: Object.entries(VERI).map(([kod, d]) => new deck.ScatterplotLayer({
     id: "a" + kod, data: { length: d.n, attributes: {
       getPosition: { value: d.pos, size: 2 }, getFillColor: { value: d.col, size: 3, normalized: true } } },
     getRadius: (_, { index }) => olcek ? Math.max(d.tac[index] / 20, 1) : 2,
     radiusUnits: olcek ? "meters" : "pixels", radiusMinPixels: 1.2, radiusMaxPixels: 40, opacity: 0.85, stroked: false,
-    pickable: true, updateTriggers: { getRadius: olcek },
+    pickable: true, visible: gor, updateTriggers: { getRadius: olcek },
     onClick: ({ index, coordinate }) => {
       if (index < 0) return;
       pop.setLngLat(coordinate).setHTML(`<b>Ağaç tepesi</b><br>Boy: ~${d.boy[index]} m<br>Taç çapı: ~${(d.tac[index]/10).toFixed(1)} m (kaba)<br>`
@@ -107,6 +125,48 @@ function ciz() {
     } })) });
 }
 document.getElementById("olcek").onchange = ciz;
+let _gor = true; harita.on("zoom", () => { const g = noktaGorunur(); if (g !== _gor) { _gor = g; ciz(); } });
+
+// 3B görünüm: binalar (OpenFreeMap vektör karoları), gökyüzü ve örneklenmiş ağaçlar
+async function ucKur() {
+  if (K3) return;
+  // three.js yalnız 3B açılınca yüklenir
+  const { agac3bKatmani, AYAR } = await import("./agac3b.js"); A3 = AYAR; window.AYAR3 = AYAR;
+  const ilkYazi = harita.getStyle().layers.find(l => l.type === "symbol")?.id;
+  if (!harita.getLayer("bina3b")) harita.addLayer({ id: "bina3b", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14,
+    layout: { visibility: "none" }, paint: { "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 6], 0, "#efebe4", 40, "#e2ded6"],
+      "fill-extrusion-height": ["coalesce", ["get", "render_height"], 6], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+      "fill-extrusion-opacity": 0.93, "fill-extrusion-vertical-gradient": true } }, ilkYazi);
+  K3 = agac3bKatmani(harita, () => Object.values(VERI), { N: innerWidth < 700 ? 25000 : 60000 });
+  harita.addLayer(K3, ilkYazi);
+  try { harita.setLight({ anchor: "map", position: [1.4, 215, 40], color: "#ffffff", intensity: 0.32 }); } catch (e) {}
+  try { harita.setSky({ "sky-color": "#c9def0", "horizon-color": "#eef2f3", "fog-color": "#eef1ec", "fog-ground-blend": 0.6,
+    "horizon-fog-blend": 0.6, "sky-horizon-blend": 0.7, "atmosphere-blend": 0 }); } catch (e) {}
+}
+async function gorunum(uc, ucus = true) {
+  await ucKur(); UC = uc; A3.gorunur = uc; document.body.classList.toggle("uc", uc);
+  document.getElementById("g2").classList.toggle("acik", !uc); document.getElementById("g3").classList.toggle("acik", uc);
+  harita.setLayoutProperty("bina3b", "visibility", uc && document.getElementById("bina").checked ? "visible" : "none");
+  // 3B'de zemin biraz daha doğal: park ve koru yeşil, su mavi (yalnız altlık rengi; veri değişmez)
+  const R = uc ? { park: "#dfe9d3", landcover_wood: "#d3e2c6", water: "#b9d3e0", background: "#f1f1ec" } : { park: "rgb(230, 233, 229)", landcover_wood: "rgb(220,224,220)", water: "rgb(194, 200, 202)", background: "rgb(242,243,240)" };
+  for (const [id, c] of Object.entries(R)) if (harita.getLayer(id)) harita.setPaintProperty(id, id === "background" ? "background-color" : "fill-color", c);
+  if (ucus) harita.easeTo(uc ? { pitch: 62, bearing: -24, zoom: Math.max(harita.getZoom(), 16.3), duration: 1800 } : { pitch: 0, bearing: 0, duration: 1200 });
+  _gor = noktaGorunur(); ciz(); K3.yenile();
+}
+document.getElementById("g2").onclick = () => gorunum(false);
+document.getElementById("g3").onclick = () => gorunum(true);
+document.getElementById("ruzgar").onchange = e => { if (A3) { A3.ruzgar = e.target.checked; harita.triggerRepaint(); } };
+document.getElementById("bina").onchange = e => harita.getLayer("bina3b") && harita.setLayoutProperty("bina3b", "visibility", UC && e.target.checked ? "visible" : "none");
+// 3B'de tıklanan yere en yakın ağaç (8 m içinde)
+harita.on("click", e => {
+  if (noktaGorunur()) return;
+  const { lng, lat } = e.lngLat, kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540; let en = 64, sec = null;
+  for (const d of Object.values(VERI)) for (let i = 0; i < d.n; i++) { const dx = (d.lon[i] - lng) * kx; if (dx > 8 || dx < -8) continue;
+    const dy = (d.lat[i] - lat) * ky, q = dx * dx + dy * dy; if (q < en) { en = q; sec = [d, i]; } }
+  if (!sec) return; const [d, i] = sec;
+  pop.setLngLat([d.lon[i], d.lat[i]]).setHTML(`<b>Ağaç tepesi</b><br>Boy: ~${d.boy[i]} m<br>Taç çapı: ~${(d.tac[i]/10).toFixed(1)} m (kaba)<br>`
+    + `<span style="color:#5d6b63">kanopi haritasından çıkarım; 3B biçim temsilî</span>`).addTo(harita);
+});
 
 function panel(il) {
   secili = il;
@@ -148,7 +208,8 @@ harita.on("moveend", () => {
   const ilk = p.get("il") || "07";
   await new Promise(r => harita.loaded() ? r() : harita.once("load", r));
   await sec(ilk, !p.get("c"));
-  if (p.get("c")) { const [lon, lat, z] = p.get("c").split(",").map(Number); harita.jumpTo({ center: [lon, lat], zoom: z }); }
+  if (p.get("c")) { const [lon, lat, z, pt, br] = p.get("c").split(",").map(Number); harita.jumpTo({ center: [lon, lat], zoom: z, pitch: pt || 0, bearing: br || 0 }); }
+  if (p.get("g") === "3b") await gorunum(true, !p.get("c"));
   window.hazir = true;
 })();
 </script>

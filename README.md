@@ -7,7 +7,8 @@ konum, tahmini boy ve kaba taç çapı var. Her ilde ildeki bütün kentsel alan
 > yüksekliği haritasındaki (uydu görüntüsünden yapay zekâ ile tahmin edilmiş) yerel tepelerdir. Küçük ve genç sokak ağaçlarının çoğu
 > görünmez; bitişik taçlar tek ağaç ya da birkaç ağaç sayılabilir. Tür bilgisi yok.
 
-- Harita: https://huggingface.co/spaces/mvdelibas/sehir-agaclari (yerelde `python -m http.server -d web`)
+- Harita: https://huggingface.co/spaces/mvdelibas/sehir-agaclari (yerelde `python -m http.server -d web`). İki görünüm var:
+  **2B noktalar** (boya göre renk, sınama paneli) ve **3B ağaçlar** (sokak ölçeğinde, 3B binalarla; `?g=3b`)
 - Veri seti: https://huggingface.co/datasets/mvdelibas/tr-sehir-agaclari (il başına parquet)
 - Aynı ağaçlar 3B şehir görünümünde: https://huggingface.co/spaces/mvdelibas/turkiye-3b-sehir-demo
 
@@ -158,6 +159,12 @@ Kullanım önerisi: kentin hangi mahallesinde ağaç örtüsü var/yok, büyük 
 - `kod/osm_agac.py`, `kod/sina.py`: OSM `natural=tree` çıkarımı ve sınama (`veri/sinama.json`)
 - `kod/paketle.py`: bina tabanı süzgeci, il başına parquet (`veri/agac/`) ve harita dosyaları (`web/veri/il/*.bin`)
 - `web/`: tek sayfalık harita (MapLibre GL + deck.gl, OpenFreeMap altlığı)
+- `web/agac3b.js`, `web/ruzgar.js`: 3B ağaç katmanı (MapLibre özel katmanında three.js, örneklenmiş ağaçlar). Ağaç biçimleri, rüzgâr ve taç
+  gölgelemesi [Türkiye 3B görüntüleyicisinden](https://github.com/mveyseldelibas/turkiye-3b-goruntuleyici) alındı. Konum, boy ve taç çapı
+  veriden gelir; **ağaç biçimi temsilîdir** (uzun ve dar taç → konik, diğerleri yuvarlak/oval), tür bilinmiyor. Yakın (~320 m) ağaçlar
+  `web/doga/` altındaki CC0 modellerle, uzaktakiler basit taç biçimleriyle çizilir; yere düşen gölge güneş yönüne göre kaydırılmış yumuşak bir lekedir.
+- `kod/hf_paket.py`, `kod/space_yukle.py`: veri seti kartı ve harita Space'i; `kod/ozet_yaz.py`: README tablosu
+- `kod/surucu.sh`, `kod/sina_paketle.sh`: il il çıkarım ve paketleme (boş RAM eşikli); `kod/video_kare.py`, `kod/video_yap.py`: tanıtım videosu
 
 Girdi kökü `SA_KAYNAK` ortam değişkeniyle verilir (WorldCover, il sınırları, bina tabanları ve zemin yüksekliği Türkiye 3B atlas çıktılarından okunur).
 
@@ -168,7 +175,8 @@ Girdi kökü `SA_KAYNAK` ortam değişkeniyle verilir (WorldCover, il sınırlar
 - Zemin yüksekliği: Copernicus DEM GLO-30, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA
 - Bina tabanları (süzgeç) ve il sınırları: Microsoft Global ML Building Footprints (ODbL) ve © OpenStreetMap katkıcıları (ODbL)
 - Sınama: © OpenStreetMap katkıcıları (ODbL); OSM verisi yayımlanan noktalara karışmaz
-- Altlık harita: [OpenFreeMap](https://openfreemap.org) (OpenMapTiles, OSM)
+- Altlık harita ve 3B binalar: [OpenFreeMap](https://openfreemap.org) (OpenMapTiles, © OpenStreetMap katkıcıları)
+- 3B ağaç modelleri (yakın ağaçlar): Quaternius, *Stylized Nature MegaKit* (CC0 1.0), `web/doga/LISANS.md`
 
 Veri seti **ODbL 1.0** (bina tabanı süzgeci ODbL veri kullandığı için), kod **MIT** lisanslıdır.
 
@@ -197,6 +205,10 @@ show up as 3 m peaks in a blurred, model-estimated 1 m canopy map from imagery t
 `height` tag (143 of them in Kocaeli), the mean absolute height difference is 3.8 m, the canopy value is 1 m lower at the median, and the
 rank correlation is 0.38: a small, regionally clustered sample. The canopy map authors report a mean absolute error of
 2.8 m against held-out airborne LiDAR (Tolan et al. 2024); there is no published figure for Turkey.
+
+**Map.** Two views: 2D points coloured by height (with the validation panel) and 3D trees at street scale with 3D buildings (`?g=3b`).
+The 3D tree shapes, wind and crown shading come from the Turkey 3D viewer; position, height and crown width come from the data, but the
+**tree form is representative** (tall, narrow crowns become conifers), not the species. Near trees use Quaternius CC0 models.
 
 Good for: where a city has tree cover and where the large trees are, 3D city visualisation, rough input to shade and heat studies.
 **Not for tree inventories, felling or planting decisions, or tree counts.**
