@@ -20,6 +20,13 @@ export function bicim(lon, lat, h, r) {
   return h >= 8 && h / Math.max(1, 2 * r) >= 2.2 ? 3 : s < 0.7 ? 0 : 1;
 }
 
+// Enlem/boylam -> harita merkezine göre metre (x doğu, z güney). MapLibre'nin kendi Merkator hesabıyla aynı olmalı:
+// sabit "derece başına metre" katsayıları (111320 / 110540) merkezden 1 km uzakta ~6 m kaymaya yol açıyordu.
+export function yerel(mc, s, lon, lat) {
+  const my = (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+  return [((180 + lon) / 360 - mc.x) / s, (my - mc.y) / s];
+}
+
 function kume(parca) {
   const p = [], n = [];
   for (const [x, y, z, r] of parca) { const q = new THREE.SphereGeometry(r, 9, 7).translate(x, y, z).toNonIndexed();
@@ -103,10 +110,9 @@ export function agac3bKatmani(harita, kaynak, { N = 60000, yakinN = 900, yakinM 
     const mc = maplibregl.MercatorCoordinate.fromLngLat(c, 0), s = mc.meterInMercatorCoordinateUnits();
     L.makeTranslation(mc.x, mc.y, 0).scale(new THREE.Vector3(s, -s, s)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
     merkez = c;
-    const kx = 111320 * Math.cos(c.lat * Math.PI / 180), ky = 110540;
     // aday ağaçlar: kutu içinde, uzaklığa göre sıralı (en yakın N)
     const aday = []; for (const d of kaynak()) for (let i = 0; i < d.n; i++) { const lo = d.lon[i], la = d.lat[i];
-      if (lo < W || lo > E || la < S || la > K) continue; const x = (lo - c.lng) * kx, z = -(la - c.lat) * ky; aday.push([x * x + z * z, d, i, x, z]); }
+      if (lo < W || lo > E || la < S || la > K) continue; const [x, z] = yerel(mc, s, lo, la); aday.push([x * x + z * z, d, i, x, z]); }
     if (aday.length > N) aday.sort((a, b) => a[0] - b[0]);
     const say = [0, 0, 0, 0, 0]; let ng = 0;
     if (DOGA) for (const md of Object.values(DOGA)) md.n = 0;
