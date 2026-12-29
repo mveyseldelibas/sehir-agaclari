@@ -73,7 +73,7 @@ select { width:100%; padding:6px 8px; border:1px solid var(--cizgi); border-radi
   </div>
   <div class="sinama" id="sinama"></div>
   <div class="dip">
-    Kaynak: Meta ve WRI, High Resolution Canopy Height Maps (CC BY 4.0; kaynak görüntü © 2016 Maxar) · kentsel alan: ESA WorldCover 2021 (CC BY 4.0) ·
+    Kaynak: Meta ve WRI, High Resolution Canopy Height Maps sürüm 2 (CHMv2, 2026; CC BY 4.0; kaynak görüntü © 2016 Vantor) · kentsel alan: ESA WorldCover 2021 (CC BY 4.0) ·
     bina tabanları: Microsoft Global ML Building Footprints ve © OpenStreetMap katkıcıları (ODbL) · altlık: OpenFreeMap, © OpenStreetMap katkıcıları.
     <br><a href="https://github.com/mveyseldelibas/sehir-agaclari">Kod ve yöntem</a> · <a href="https://huggingface.co/datasets/mvdelibas/tr-sehir-agaclari">Veri seti</a>
   </div>
@@ -100,31 +100,51 @@ function oku(buf) {
            boy: new Uint8Array(buf, 8 * n, n), tac: new Uint8Array(buf, 9 * n, n) };
 }
 
+// Dosya enleme göre sıralı: 60 binlik dilimlerden yalnız ekrana değenler çizilir. Uzaktan bakınca iki noktadan biri çizilir.
+const DILIM = 60000, SEYREK_ZOOM = 12;
+function dilimle(d) {
+  const L = [];
+  for (let b = 0; b < d.n; b += DILIM) {
+    const n = Math.min(DILIM, d.n - b), s = Math.ceil(n / 2), sp = new Float32Array(s * 2), sc = new Uint8Array(s * 3);
+    for (let i = 0; i < s; i++) { const j = b + 2 * i; sp[2*i] = d.pos[2*j]; sp[2*i+1] = d.pos[2*j+1]; sc[3*i] = d.col[3*j]; sc[3*i+1] = d.col[3*j+1]; sc[3*i+2] = d.col[3*j+2]; }
+    const veri = (n, p, c) => ({ length: n, attributes: { getPosition: { value: p, size: 2 }, getFillColor: { value: c, size: 3, normalized: true } } });
+    L.push({ b, g: d.lat[b], k: d.lat[b + n - 1], tam: veri(n, d.pos.subarray(2*b, 2*(b+n)), d.col.subarray(3*b, 3*(b+n))), seyrek: veri(s, sp, sc) });
+  }
+  return L;
+}
+
 async function ilYukle(kod) {
   if (VERI[kod]) return VERI[kod];
   const r = await fetch(`veri/il/${kod}.bin`); if (!r.ok) throw new Error("yok");
   const d = oku(await r.arrayBuffer());
   const pos = new Float32Array(d.n * 2), col = new Uint8Array(d.n * 3);
   for (let i = 0; i < d.n; i++) { pos[2*i] = d.lon[i]; pos[2*i+1] = d.lat[i]; const c = renk(d.boy[i]); col.set(c, 3*i); }
-  d.pos = pos; d.col = col; VERI[kod] = d; ciz(); K3?.yenile(); return d;
+  d.pos = pos; d.col = col; d.dilim = dilimle(d); VERI[kod] = d; ciz(); K3?.yenile(); return d;
 }
 
 function noktaGorunur() { return !(UC && A3 && harita.getZoom() >= A3.enAzZoom); }
 function ciz() {
   const olcek = document.getElementById("olcek").checked, gor = noktaGorunur();
-  katman.setProps({ layers: Object.entries(VERI).map(([kod, d]) => new deck.ScatterplotLayer({
-    id: "a" + kod, data: { length: d.n, attributes: {
-      getPosition: { value: d.pos, size: 2 }, getFillColor: { value: d.col, size: 3, normalized: true } } },
-    getRadius: (_, { index }) => olcek ? Math.max(d.tac[index] / 20, 1) : 2,
-    radiusUnits: olcek ? "meters" : "pixels", radiusMinPixels: 1.2, radiusMaxPixels: 40, opacity: 0.85, stroked: false,
-    pickable: true, visible: gor, updateTriggers: { getRadius: olcek },
-    onClick: ({ index, coordinate }) => {
-      if (index < 0) return;
-      pop.setLngLat(coordinate).setHTML(`<b>Ağaç tepesi</b><br>Boy: ~${d.boy[index]} m<br>Taç çapı: ~${(d.tac[index]/10).toFixed(1)} m (kaba)<br>`
-        + `<span style="color:#5d6b63">${d.lat[index].toFixed(5)}, ${d.lon[index].toFixed(5)} · kanopi haritasından çıkarım</span>`).addTo(harita);
-    } })) });
+  const sinir = harita.getBounds(), G = sinir.getSouth() - 0.01, K = sinir.getNorth() + 0.01, seyrek = harita.getZoom() < SEYREK_ZOOM, L = [];
+  for (const [kod, d] of Object.entries(VERI)) for (const p of d.dilim) {
+    if (p.k < G || p.g > K) continue;
+    const adim = seyrek ? 2 : 1;
+    L.push(new deck.ScatterplotLayer({
+      id: `a${kod}-${p.b}-${adim}`, data: seyrek ? p.seyrek : p.tam,
+      getRadius: (_, { index }) => olcek ? Math.max(d.tac[p.b + index * adim] / 20, 1) : 2,
+      radiusUnits: olcek ? "meters" : "pixels", radiusMinPixels: 1.2, radiusMaxPixels: 40, opacity: 0.85, stroked: false,
+      pickable: true, visible: gor, updateTriggers: { getRadius: olcek },
+      onClick: ({ index, coordinate }) => {
+        if (index < 0) return;
+        const i = p.b + index * adim;
+        pop.setLngLat(coordinate).setHTML(`<b>Ağaç tepesi</b><br>Boy: ~${d.boy[i]} m<br>Taç çapı: ~${(d.tac[i]/10).toFixed(1)} m (kaba)<br>`
+          + `<span style="color:#5d6b63">${d.lat[i].toFixed(5)}, ${d.lon[i].toFixed(5)} · kanopi haritasından çıkarım</span>`).addTo(harita);
+      } }));
+  }
+  katman.setProps({ layers: L });
 }
 document.getElementById("olcek").onchange = ciz;
+let _son = 0; harita.on("move", () => { const t = performance.now(); if (t - _son > 150) { _son = t; ciz(); } }); harita.on("moveend", ciz);
 let _gor = true; harita.on("zoom", () => { const g = noktaGorunur(); if (g !== _gor) { _gor = g; ciz(); } });
 
 // 3B görünüm: binalar (OpenFreeMap vektör karoları), gökyüzü ve örneklenmiş ağaçlar
@@ -172,11 +192,12 @@ function panel(il) {
   secili = il;
   document.getElementById("sN").textContent = il.n ? fmt(il.n) : "–";
   document.getElementById("sB").textContent = il.n ? il.boy_ortanca : "–";
-  const s = il.sinama || {};
+  const s = il.sinama || {}, yil = Object.entries(il.goruntu_yil || {}).filter(y => y[1] >= 0.05).map(([y, p]) => `${y} %${Math.round(p * 100)}`).join(", ");
   document.getElementById("sinama").innerHTML = il.n ? `<b>OSM ağaçlarıyla sınama</b> (${il.ad}, ${fmt(s.osm_agac || 0)} OSM ağacı)
     <table><tr><td>5 m içinde nokta var</td><td>%${Math.round((s.eslesme_5m||0)*100)} <span style="color:#5d6b63">(şans %${Math.round((s.sans_5m||0)*100)})</span></td></tr>
     <tr><td>10 m içinde nokta var</td><td>%${Math.round((s.eslesme_10m||0)*100)} <span style="color:#5d6b63">(şans %${Math.round((s.sans_10m||0)*100)})</span></td></tr></table>
-    <div style="color:#5d6b63;margin-top:4px">OSM'deki ağaçların çoğu genç sokak ağacı; kanopi haritası daha çok büyük taçları yakalıyor. Kapsam: ${il.kapsam === "merkez" ? "il merkezi kenti" : "ildeki bütün kentsel alanlar"}.</div>`
+    <div style="color:#5d6b63;margin-top:4px">OSM'deki ağaçların çoğu genç sokak ağacı; kanopi haritası daha çok büyük taçları yakalıyor. Kapsam: ${il.kapsam === "merkez" ? "il merkezi kenti" : "ildeki bütün kentsel alanlar"}.</div>
+    ${yil ? `<div style="margin-top:6px"><b>Uydu görüntüsünün yılı:</b> ${yil}. Sonra dikilen ya da kesilen ağaçlar görünmez.</div>` : ""}`
     : `Bu il için veri henüz hazır değil.`;
 }
 

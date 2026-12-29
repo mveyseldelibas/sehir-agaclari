@@ -26,7 +26,8 @@ def kapsam(kod):
 
 def maske_yolu(kod):
     return MASKE / (f"il={kod}_merkez.tif" if kapsam(kod) == "merkez" else f"il={kod}.tif")
-CHM_URL = "https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float/chm/%s.tif"
+CHM_URL = "https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float/chm/%s.tif"  # surum 1
+CHM2_URL = "/vsicurl/https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3/chm/%s.tif"  # CHMv2 (surum 2)
 CHM_KARELER = ATLAS / "ham" / "chm_tiles.geojson"
 
 # kentsel alan tanimi (WorldCover 2021, sinif 50 = yapilasmis)

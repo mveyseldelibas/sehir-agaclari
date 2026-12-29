@@ -2,7 +2,7 @@
 - Eslesme: OSM agacinin R m icinde (3 ve 5 m) bir CHM noktasi var mi. Sans tabani: ayni OSM noktalari rastgele yone 40-80 m
   kaydirilip (yine kentsel maskede) ayni olcum. OSM eksik oldugu icin kesinlik (yanlis nokta orani) olculemez.
 - Boy: 5 m icinde en yakin CHM noktasi ile OSM height (1-40 m) farki.
-- Bina: CHM noktalarinin bina tabani (Microsoft ML + OSM) icine dusme payi.
+- Bina: CHM noktalarinin bina tabani (Microsoft ML + OSM) icine dusme payi. Eslesme ve boy YALNIZ yayimlanan (bina disi) noktalarla olculur.
 Cikti: veri/sinama.json. Kullanim: python sina.py [il ...]"""
 import gc, json, sys
 
@@ -24,15 +24,32 @@ def m_xy(lon, lat, lat0):
     return np.c_[lon * 111320 * np.cos(np.radians(lat0)), lat * 110574]
 
 
+def bina_ici(kod, T):
+    """Bina tabani icine dusen noktalar (onbellek: ham_nokta/il=XX.bina.parquet)."""
+    cik = VERI / "ham_nokta" / f"il={kod}.bina.parquet"; bf = BINA / f"il={kod}" / "bina.parquet"
+    if cik.exists():
+        s = pd.read_parquet(cik).bina_ici.values
+        if len(s) == len(T): return s
+    ic = np.zeros(len(T), bool)
+    if not bf.exists() or not len(T): return ic
+    B = gpd.read_parquet(bf, columns=["geometry"]).cx[T.lon.min():T.lon.max(), T.lat.min():T.lat.max()]
+    ag = shapely.STRtree(B.geometry.values); pts = shapely.points(T.lon.values, T.lat.values)
+    for s in range(0, len(T), 500_000):
+        ic[s + np.unique(ag.query(pts[s:s + 500_000], predicate="within")[0])] = True
+    pd.Series(ic).to_frame("bina_ici").to_parquet(cik); del B, ag, pts; gc.collect()
+    return ic
+
+
 def il(kod, nokta_f):
-    T = pd.read_parquet(nokta_f)
+    T = pd.read_parquet(nokta_f); ic_b = bina_ici(kod, T); pay = round(float(ic_b.mean()), 3) if len(T) else None
+    T = T[~ic_b].reset_index(drop=True)
     mf = maske_yolu(kod)  # kapsamla ayni maske
     with rasterio.open(mf) as d: m = d.read(1).astype(bool); tr = d.transform
     O = pd.read_parquet(VERI / "osm_agac.parquet"); O = O[O.il == kod]
     O = O[maskede(m, tr, O.lon.values, O.lat.values)].reset_index(drop=True)
     lat0 = float(T.lat.mean()) if len(T) else 39.0
     tree = cKDTree(m_xy(T.lon.values, T.lat.values, lat0))
-    sonuc = {"il": kod, "nokta": int(len(T)), "osm_agac": int(len(O))}
+    sonuc = {"il": kod, "nokta": int(len(T)), "osm_agac": int(len(O)), "bina_ici_pay": pay}
     if len(O):
         P = m_xy(O.lon.values, O.lat.values, lat0)
         d, i = tree.query(P, distance_upper_bound=10.0)
@@ -56,21 +73,6 @@ def il(kod, nokta_f):
             sonuc["_ciftler"] = np.c_[ch, h[ok]].round(1).tolist()
         sonuc["mesafe_ortanca_m"] = round(float(np.median(tree.query(P)[0])), 1)
         sonuc["osm_height_var"] = int((np.isfinite(h) & (h >= 1) & (h <= 40)).sum())
-    # bina tabani icine dusen noktalar
-    bf = BINA / f"il={kod}" / "bina.parquet"
-    if bf.exists() and len(T):
-        B = gpd.read_parquet(bf, columns=["geometry"])
-        x0, y0, x1, y1 = T.lon.min(), T.lat.min(), T.lon.max(), T.lat.max()
-        B = B.cx[x0:x1, y0:y1]
-        ag = shapely.STRtree(B.geometry.values)
-        pts = shapely.points(T.lon.values, T.lat.values)
-        ic = np.zeros(len(T), bool)
-        for s in range(0, len(T), 500_000):
-            k = ag.query(pts[s:s + 500_000], predicate="within")[0]
-            ic[s + np.unique(k)] = True
-        sonuc["bina_ici_pay"] = round(float(ic.mean()), 3)
-        pd.Series(ic).to_frame("bina_ici").to_parquet(VERI / "ham_nokta" / f"il={kod}.bina.parquet")
-        del B, ag, pts; gc.collect()
     return sonuc
 
 
