@@ -8,7 +8,7 @@ konum, tahmini boy, kaba taç çapı ve kaynak görüntünün çekim tarihi var.
 > görünmez; bitişik taçlar tek ağaç ya da birkaç ağaç sayılabilir. Tür bilgisi yok.
 
 - Harita: https://huggingface.co/spaces/mvdelibas/sehir-agaclari (yerelde `python -m http.server -d web`). İki görünüm var:
-  **2B noktalar** (boya göre renk, sınama paneli) ve **3B ağaçlar** (sokak ölçeğinde, 3B binalarla; `?g=3b`)
+  **2B noktalar** (boya ya da yeşil kaybına göre renk, sınama paneli; yeşil kaybı için `?d=1`) ve **3B ağaçlar** (sokak ölçeğinde, 3B binalarla; `?g=3b`)
 - Veri seti: https://huggingface.co/datasets/mvdelibas/tr-sehir-agaclari (il başına parquet)
 - Aynı ağaçlar 3B şehir görünümünde: https://huggingface.co/spaces/mvdelibas/turkiye-3b-sehir-demo
 
@@ -162,6 +162,23 @@ Okuma:
 Kullanım önerisi: kentin hangi mahallesinde ağaç örtüsü var/yok, büyük ağaçlar nerede, 3B şehir görselleştirmesi, gölge ve serinlik
 çalışmalarına kaba girdi. **Ağaç envanteri, kesim/dikim kararı ya da sayım için kullanılmamalı.**
 
+## Yeşil kaybı katmanı
+
+Haritada "Yeşil kaybı" rengi, noktanın çevresindeki 10 m'lik alanın 2018-2020 yazından 2025 ve 2026 yazına yeşilliğini kaybedip kaybetmediğini
+gösterir (Sentinel-2, NDVI). **Yeşilin kaybını gösterir, tek tek kesilen ağacı değil.** Yeni dikilen ağaçlar görünmez.
+
+- Kural: yılın en açık 8 günü iki ayrı yarıya bölünür; iki yarı da 2025 ve 2026'nın ikisinde kayıp demeli (yıl farkı düzeltildikten sonra düşüş ≥ 0,20,
+  son NDVI < 0,40) ve leke en az 0,06 ha olmalı. Yalnız biri kayıp diyorsa ya da leke küçükse "belirsiz".
+- Sonuç: noktaların %60'ı değerlendirilebildi; bunların %4,1'i yeşil kaybı (yaklaşık 6.100 ha), %2,8'i belirsiz.
+- İç denetim: (1) ağaçlı yere yapay olarak ağaçsız yerin değerleri konunca kaybın en az %70'i yakalanmalı; (2) 2020-2021'de kayıp görünen yerlerin en çok %20'si
+  sonradan yeniden yeşermiş olmalı. 69 ilde sorun yok (10'unda ikinci denetim için örnek az), 9 ilde biri, 3 ilde (Adıyaman, Kırşehir, Malatya) ikisi de kaldı;
+  bu üç ilde oran verilmiyor. Sentinel-1 radarıyla ayrı kontrol 9 il merkezinin 8'inde geçti, Antalya'da kaldı.
+- Tekrar: aynı ölçüm başka günlerin görüntüleriyle yapılınca kayıp noktalarının Malatya, Denizli ve Van'da %90-94'ü yine kayıp çıktı. Trabzon'da açık gün az
+  olduğu için bu sınama tutmadı; az gözlemli noktalar bu yüzden "veri yetersiz" sayılıyor. **İl ve mahalle ölçeğinde okuyun, tek noktayı kanıt saymayın.**
+- Sınır: kaybolan yeşil sökülmüş bir meyve bahçesi de olabilir. Rastgele 80 kayıp noktanın %8,8'i yıl boyu yeşil değildi (tek yıllık ürün ya da kuruyan ot
+  olabilir); hâlâ yeşil noktalarda bu pay %6,2.
+- Contains modified Copernicus Sentinel data 2018-2026.
+
 ## Klasörler
 
 - `kod/kent_maske.py`: il başına kentsel alan maskesi (WorldCover 2021)
@@ -173,6 +190,8 @@ Kullanım önerisi: kentin hangi mahallesinde ağaç örtüsü var/yok, büyük 
 - `kod/atlas_suz.py`: Türkiye 3B atlasında daha önce aynı yöntemle çıkarılmış illerin kentsel noktaları
 - `kod/osm_agac.py`, `kod/sina.py`: OSM `natural=tree` çıkarımı ve sınama (`veri/sinama.json`)
 - `kod/paketle.py`: bina tabanı süzgeci, il başına parquet (`veri/agac/`) ve harita dosyaları (`web/veri/il/*.bin`)
+- `kod/guncellik/`: yeşil kaybı katmanı. Sırayla `plan.py` (Sentinel-2 blok planı), `indir.py` (yaz ortanca NDVI'si), `cikar.py` (il il etiket ve iç denetim),
+  `ozet.py`, `web.py` (harita dosyaları); `radar.py` Sentinel-1 kontrolü, `mevsim.py` yıl boyu yeşillik ölçümü
 - `web/`: tek sayfalık harita (MapLibre GL + deck.gl, OpenFreeMap altlığı)
 - `web/agac3b.js`, `web/ruzgar.js`: 3B ağaç katmanı (MapLibre özel katmanında three.js, örneklenmiş ağaçlar). Ağaç biçimleri, rüzgâr ve taç
   gölgelemesi [Türkiye 3B görüntüleyicisinden](https://github.com/mveyseldelibas/turkiye-3b-goruntuleyici) alındı. Konum, boy ve taç çapı
@@ -185,6 +204,7 @@ Girdi kökü `SA_KAYNAK` ortam değişkeniyle verilir (WorldCover, il sınırlar
 
 ## Kaynaklar ve lisans
 
+- Yeşil kaybı: Contains modified Copernicus Sentinel data 2018-2026. Sentinel-2 L2A, [Earth Search](https://earth-search.aws.element84.com/v1) (AWS); Sentinel-1 RTC, Microsoft Planetary Computer
 - Kanopi yüksekliği: Meta ve World Resources Institute (WRI), *Version 2 High Resolution Canopy Height Maps (CHMv2)* (2026), [AWS Open Data](https://registry.opendata.aws/dataforgood-fb-forestsv2/), **CC BY 4.0**; kaynak görüntü © 2016 Vantor (telif satırı; çekim tarihleri `goruntu_tarihi` sütununda). Yöntem: arXiv:2603.06382
 - Kentsel alan ve sınıf: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0
 - Zemin yüksekliği: Copernicus DEM GLO-30, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA
@@ -227,9 +247,16 @@ rank correlation is 0.57: a small, regionally clustered sample. The canopy map a
 The 3D tree shapes, wind and crown shading come from the Turkey 3D viewer; position, height and crown width come from the data, but the
 **tree form is representative** (tall, narrow crowns become conifers), not the species. Near trees use Quaternius CC0 models.
 
+**Green loss layer** (`?d=1`). Colours each point by whether the 10 m area around it lost its greenness between the summers of 2018–2020 and those of
+2025 and 2026 (Sentinel-2 NDVI). **It shows loss of green cover, not the felling of individual trees**, and newly planted trees do not appear.
+A loss must be found in two separate sets of clear days, in both 2025 and 2026, and cover at least 0.06 ha. 60 % of points could be assessed;
+4.1 % of those show green loss (about 6,100 ha) and 2.8 % are uncertain. Internal checks raised no problem in 69 provinces (in 10 of them one check had too few
+samples), one check failed in 9, and both failed in 3 (Adıyaman, Kırşehir, Malatya), where no rate is shown. A separate Sentinel-1 radar check passed
+in 8 of 9 city centres and failed in Antalya. Lost green can also be a removed orchard. Read it at province or neighbourhood scale; a single point is not evidence.
+
 Good for: where a city has tree cover and where the large trees are, 3D city visualisation, rough input to shade and heat studies.
 **Not for tree inventories, felling or planting decisions, or tree counts.**
 
-**Sources and licence.** Canopy height: Meta and World Resources Institute (WRI), Version 2 High Resolution Canopy Height Maps (CHMv2, 2026), CC BY 4.0, source
+**Sources and licence.** Green loss: contains modified Copernicus Sentinel data 2018–2026. Canopy height: Meta and World Resources Institute (WRI), Version 2 High Resolution Canopy Height Maps (CHMv2, 2026), CC BY 4.0, source
 imagery © 2016 Vantor (arXiv:2603.06382). ESA WorldCover 2021 (CC BY 4.0). Copernicus DEM GLO-30. Building footprints:
 Microsoft Global ML Building Footprints and © OpenStreetMap contributors (ODbL). Basemap: OpenFreeMap. Dataset: ODbL 1.0. Code: MIT.

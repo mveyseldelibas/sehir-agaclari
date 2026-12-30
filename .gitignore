@@ -5,3 +5,4 @@ web/*.gif
 hf/
 __pycache__/
 *.log
+web/veri/durum/
